@@ -178,13 +178,13 @@ def submit_task(request):
             user_name = request.POST.get('user_name', '')
             
             # Get advanced options
-            model_selection = request.POST.get('model_selection', 'ensemble')
+            model_selection = request.POST.get('model_selection', 'cmgnet_sprompt')
             xgboost_threshold = request.POST.get('xgboost_threshold', '0.5')
             topk = request.POST.get('topk', '10')
-            
+
             # Validate model selection
-            if model_selection not in ['ensemble', 'xgboost']:
-                model_selection = 'ensemble'  # Default to ensemble
+            if model_selection not in ['ensemble', 'xgboost', 'cmgnet_sprompt']:
+                model_selection = 'cmgnet_sprompt'  # Default to CMGNet-SPrompt
             
             # Validate and clip XGBoost threshold
             try:
@@ -579,10 +579,14 @@ def task_result(request, task_id):
                 # Get predictions from individual sample
                 if 'cmgnet_smiles' in sample_data and 'predictions' in sample_data['cmgnet_smiles']:
                     all_predictions = sample_data['cmgnet_smiles']['predictions']
+                if 'cmgnet_sprompt' in sample_data and 'predictions' in sample_data['cmgnet_sprompt']:
+                    all_predictions = sample_data['cmgnet_sprompt']['predictions']
         else:
             # Handle legacy mode predictions
             if 'cmgnet_smiles' in task.result_data and 'predictions' in task.result_data['cmgnet_smiles']:
                 all_predictions = task.result_data['cmgnet_smiles']['predictions']
+            if 'cmgnet_sprompt' in task.result_data and 'predictions' in task.result_data['cmgnet_sprompt']:
+                all_predictions = task.result_data['cmgnet_sprompt']['predictions']
         
         if all_predictions and len(all_predictions) > 0:
             # For now, use the first prediction or create a mock prediction based on the specific shift
@@ -604,6 +608,8 @@ def task_result(request, task_id):
                         'xgboost_result': sample_data.get('xgboost', {}),
                         'cmgnet_frag_result': sample_data.get('cmgnet_frag', {}),
                         'cmgnet_smiles_result': sample_data.get('cmgnet_smiles', {}),
+                        'cmgnet_sprompt_result': sample_data.get('cmgnet_sprompt', {}),
+                        'prediction_mode': sample_data.get('prediction_mode', task.parameters.get('model_selection', '')),
                         'total_shifts': len(sample_results),
                         'all_nmr_shifts': specific_nmr_shift if isinstance(specific_nmr_shift, list) else [specific_nmr_shift],  # Current sample NMR shifts for chart
                         'positive_votes': ensemble_result.get('positive_votes', 0),
@@ -622,6 +628,8 @@ def task_result(request, task_id):
                     'xgboost_result': task.result_data.get('xgboost', {}),
                     'cmgnet_frag_result': task.result_data.get('cmgnet_frag', {}),
                     'cmgnet_smiles_result': task.result_data.get('cmgnet_smiles', {}),
+                    'cmgnet_sprompt_result': task.result_data.get('cmgnet_sprompt', {}),
+                    'prediction_mode': task.result_data.get('prediction_mode', task.parameters.get('model_selection', '')),
                     'total_shifts': len(task.result_data.get('nmr_shifts', [])),
                     'all_nmr_shifts': task.result_data.get('nmr_shifts', []),
                     'positive_votes': ensemble_result.get('positive_votes', 0),
@@ -634,14 +642,28 @@ def task_result(request, task_id):
         if 'cores' in task.result_data:
             results = task.result_data['cores']
     
+    # Determine the prediction mode so we can pick the right result layout.
+    prediction_mode = ''
+    if prediction_result:
+        prediction_mode = prediction_result.get('prediction_mode', '')
+    if not prediction_mode:
+        prediction_mode = task.parameters.get('model_selection', '')
+
     context = {
         'page_title': f'Analysis Results: {task.task_name}',
         'task': task,
         'results': results,
         'data_id': data_id,
         'prediction_result': prediction_result,
-        'specific_nmr_shift': specific_nmr_shift
+        'specific_nmr_shift': specific_nmr_shift,
+        'prediction_mode': prediction_mode,
+        'sample_results': task.result_data.get('sample_results', []) if task.result_data else [],
     }
+
+    # CMGNet-SPrompt uses a dedicated, simplified result page:
+    # each prediction shows the XGBoost probability and the SMILES.
+    if prediction_mode == 'cmgnet_sprompt':
+        return render(request, 'core_detection/result_sprompt.html', context)
     return render(request, 'core_detection/result.html', context)
 
 

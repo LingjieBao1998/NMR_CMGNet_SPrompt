@@ -1,338 +1,426 @@
 # NMR Core Detection System
 
-A Django-based web application for NMR molecular core detection with real-time task processing using Redis and Celery.
+A Django web application for automated detection of quinolone core scaffolds from
+<sup>13</sup>C NMR chemical-shift data. Tasks are queued with Celery, stored in Redis,
+and executed on GPU by the CMGNet / CReSS-XGBoost models.
 
-## Features
+The **default prediction mode is CMGNet-SPrompt**: the CReSS-XGBoost probability is
+turned into a scaffold prompt, which conditions CMGNet generation of candidate SMILES.
 
-- **4 Main Sections**:
-  - **Home**: Dashboard with statistics and recent tasks
-  - **Submit**: Task submission interface for NMR analysis
-  - **Queue**: Real-time task monitoring and management
-  - **Contact**: User contact and support form
+![Home page — CMGNet-SPrompt is the default mode](docs/screenshots/home.png)
 
-- **Task Management**:
-  - Asynchronous task processing with Celery
-  - Real-time progress tracking
-  - Task status monitoring (Pending, Processing, Completed, Failed)
-  - Detailed task logs and error reporting
+*All screenshots are stored in `docs/screenshots/`. If your Markdown viewer cannot resolve
+relative image paths (or you only copied `README.md`), open the self-contained
+[`docs/README.html`](docs/README.html) or [`docs/README.pdf`](docs/README.pdf) — the images are
+embedded inside those files.*
 
-- **User System** (email-based accounts):
-  - Registration with email verification (48h link validity)
-  - Click the verification link to activate and log in automatically
-  - Login with email address (username is a non-unique display name)
-  - Per-user task isolation — each account only sees its own tasks
+---
 
-- **User Interface**:
-  - Responsive Bootstrap 5 design
-  - Real-time updates using JavaScript
-  - AJAX-powered task status monitoring
-  - Clean, modern interface
+## 1. Features
 
-## Docker 启动（当前部署方式）
+- **Three prediction modes** (selectable per task):
+  | Mode | Value | Description |
+  | --- | --- | --- |
+  | **CMGNet-SPrompt** (default) | `cmgnet_sprompt` | XGBoost probability → scaffold prompt → CMGNet generates SMILES. Results show each SMILES, an RDKit.js 2D structure with the quinolone core highlighted, and the XGBoost probability. |
+  | Ensemble | `ensemble` | XGBoost classification + CMGNet generation + integrated voting decision, with full structural visualisation. |
+  | XGBoost Only | `xgboost` | Core-molecule classification only (CReSS-XGBoost). |
+- **Asynchronous processing**: Celery worker + Redis broker, real-time progress polling.
+- **Single or batch input**: paste chemical shifts, or upload a CSV of up to 5000 entries.
+- **Per-user task isolation**: email-based accounts with verification links; each user only sees their own tasks.
+- **Bilingual UI**: English / 中文 language switcher.
+- **Persistent results**: every prediction is written to `result/<celery_task_id>/result.json`.
 
-系统当前以 Docker 方式运行（镜像 `my-nmr-service:v1.0-web` = `my-nmr-service:v1.0` + dnspython/py3-validate-email/python-dotenv + setuptools<81）。容器内自带 Redis 和 Celery，GPU 使用宿主 GPU1（RTX 4090，经 `runtime: nvidia`）。
+---
+
+## 2. Architecture
+
+```
+Browser (Django templates + Bootstrap 5)
+        │  POST /submission/            GET /queue/  GET /task/<id>/result/
+        ▼
+Django (manage.py runserver / gunicorn, port 8888)
+        │  NMRTask saved, Celery task dispatched
+        ▼
+Redis (broker, port 6379) ──► Celery worker (GPU)
+                                 │
+                                 ├── XGBoostPredictor      (CReSS-XGBoost, probability)
+                                 └── CMGNetPredictor       (Transformer, SMILES generation)
+                                 │
+                                 ▼
+                    result/<celery_task_id>/result.json
+```
+
+- CMGNet checkpoint: `checkpoints/saved_hf_model_0910` + `models/cmgnet/*.ckpt`
+- XGBoost model: `models/` (see `core_detection/xgboost_predict.py`)
+
+---
+
+## 3. Deployment
+
+### 3.1 Docker (current production setup)
+
+The service runs in container `nmr-core-system` (image `my-nmr-service:v1.0-web`),
+in-container Redis + Celery worker, GPU = host GPU 1 (RTX 4090, `runtime: nvidia`).
+The project directory is bind-mounted, so code edits on the host take effect after a restart.
 
 ```bash
-# 构建镜像（首次或依赖变化时，需在 nmr_core_system/ 目录下）
+cd /mnt/data2/NMR_Core_Mol_Detection/nmr_core_system
+
+# Build (only when dependencies change)
 docker build -f Dockerfile.web -t my-nmr-service:v1.0-web .
 
-# 启动（任选其一）
-bash docker_start.sh            # 推荐
-docker compose up -d
-
-# 查看状态 / 日志
-./manage_docker.sh status
-./manage_docker.sh logs         # 或 docker compose logs -f
-
-# 停止 / 重启
-bash docker_stop.sh             # 或 docker compose stop
+# Start / stop / restart
+bash docker_start.sh          # or: docker compose up -d
+bash docker_stop.sh           # or: docker compose stop
 ./manage_docker.sh restart
 
-# 进入容器
+# Status, logs, shell
+./manage_docker.sh status
+./manage_docker.sh logs
 ./manage_docker.sh shell
+
+# Verify GPU inside the container
+docker compose exec nmr-core-system python -c "import torch;print(torch.cuda.get_device_name(0))"
 ```
 
-- **访问地址**: `http://localhost:8888`（公网: `http://118.31.69.203:8888`）
-- **数据持久化**（宿主机挂载）: 项目目录整体挂载到 `/app/nmr_core_system`（db.sqlite3 / media / logs / result 均随项目持久化）；预测结果 result.json 额外挂载 `../result:/app/result`；模型只读挂载 `/app/models`、`/app/checkpoints`
-- **排障**: 容器内 GPU 异常时 `docker compose up -d --force-recreate` 重建；验证 GPU: `docker compose exec nmr-core-system python -c "import torch;print(torch.cuda.get_device_name(0))"`
-- 旧版 `DOCKER_README.md` 中的 `docker-compose`(1.29) 命令已废弃，请使用 `docker compose`(v2)
+- Web UI: `http://localhost:8888` (public: `http://118.31.69.203:8888`)
+- Admin: `http://localhost:8888/admin`
+- Mounts: project → `/app/nmr_core_system`; `../result` → `/app/result`;
+  `../models` and `../checkpoints` → read-only.
+- After editing Python code or templates you must restart the container so that the
+  Celery worker reloads:
+  ```bash
+  docker compose restart nmr-core-system
+  ```
+  (Django template changes are picked up immediately; Python module changes are not.)
 
-## Installation（原生方式，备用）
-
-1. **Install Dependencies**:
-   ```bash
-   pip install -r requirements.txt
-   ```
-
-2. **Install and Start Redis**:
-   ```bash
-   # Ubuntu/Debian
-   sudo apt-get install redis-server
-   sudo service redis-server start
-   
-   # Or use the included script
-   chmod +x start_redis.sh
-   ./start_redis.sh
-   ```
-
-3. **Run Database Migrations**:
-   ```bash
-   python manage.py migrate
-   ```
-
-4. **Create Superuser** (if not already created):
-   ```bash
-   python manage.py createsuperuser
-   ```
-
-5. **Start the Application**:
-   ```bash
-   # Start everything (Redis, Celery, Django)
-   chmod +x start_all.sh
-   ./start_all.sh
-   
-   # Or start services individually
-   chmod +x start_celery.sh
-   ./start_celery.sh        # Start Celery worker
-   python manage.py runserver # Start Django server
-   ```
-
-## Usage
-
-1. **Access the Application**:
-   - Main page: `http://localhost:8000`
-   - Admin interface: `http://localhost:8000/admin`
-
-2. **Submit a Task**:
-   - Navigate to "Submit" page
-   - Fill in task details (name, type, input data)
-   - Click "Submit Task"
-   - Task will be processed asynchronously
-
-3. **Monitor Progress**:
-   - Go to "Queue" page to see all tasks
-   - Tasks update automatically every 5 seconds
-   - Click on task name for detailed information
-
-4. **View Results**:
-   - Completed tasks show detailed results
-   - Download generated files if available
-   - View processing logs
-
-## Project Structure
-
-```
-nmr_core_system/
-├── core_detection/           # Main Django app
-│   ├── models.py            # Database models (NMRTask, TaskLog, etc.)
-│   ├── views.py             # View functions for all pages
-│   ├── tasks.py             # Celery async tasks
-│   ├── urls.py              # URL routing
-│   ├── admin.py             # Django admin configuration
-│   └── templates/           # HTML templates
-│       ├── base.html        # Base template
-│       ├── home.html        # Home page
-│       ├── submit.html      # Task submission page
-│       ├── queue.html       # Task queue page
-│       ├── contact.html     # Contact page
-│       └── task_detail.html # Task detail page
-├── static/                  # Static files
-│   ├── css/
-│   │   └── style.css        # Custom styles
-│   └── js/
-│       └── main.js          # JavaScript functionality
-├── nmr_core_system/         # Django project settings
-│   ├── settings.py          # Project configuration
-│   ├── urls.py              # Main URL configuration
-│   └── celery.py            # Celery configuration
-├── media/                   # User uploaded files
-├── logs/                    # Application logs
-├── manage.py                # Django management script
-├── start_all.sh             # Start all services
-├── stop_all.sh              # Stop all services
-├── start_celery.sh          # Start Celery only
-└── start_redis.sh           # Start Redis only
-```
-
-## Configuration
-
-### Settings (settings.py)
-
-- **Database**: SQLite (default)
-- **Redis**: localhost:6379/0 (Celery broker)
-- **Static Files**: Located in `static/` directory
-- **Media Files**: Located in `media/` directory
-
-### Celery Configuration
-
-- **Broker**: Redis
-- **Result Backend**: Redis
-- **Task Serialization**: JSON
-- **Timezone**: Asia/Shanghai
-
-## Email Configuration (邮箱授权与域名)
-
-系统邮件(注册验证、任务通知)通过 **网易 163 SMTP** 发送,发件账号在 `.env` 中配置。
-
-### 1. 邮箱授权码的获取与配置
-
-163 邮箱**不允许用登录密码做 SMTP 认证**,必须使用"客户端授权码":
-
-1. 登录网页版邮箱 [mail.163.com](https://mail.163.com)
-2. 进入 **设置 → POP3/SMTP/IMAP**
-3. 开启 **SMTP 服务**(需手机短信验证)
-4. 新增/查看 **客户端授权码**(一串字母,只完整显示一次,务必保存)
-
-授权码等邮箱配置存放在项目根目录的 **`.env`** 文件(不提交到 git):
+### 3.2 Native (fallback)
 
 ```bash
-# .env
-EMAIL_BACKEND=django.core.mail.backends.smtp.EmailBackend
-EMAIL_HOST=smtp.163.com
-EMAIL_PORT=465
-EMAIL_USE_SSL=True
-EMAIL_USE_TLS=False
-EMAIL_HOST_USER=your_account@163.com
-EMAIL_HOST_PASSWORD=<你的客户端授权码>      # 不是邮箱登录密码!
-DEFAULT_FROM_EMAIL=your_account@163.com    # 必须与 EMAIL_HOST_USER 完全一致(163不允许代发)
-EMAIL_TIMEOUT=30
-EMAIL_SUBJECT_PREFIX=[NMR检测系统]
+pip install -r requirements.txt      # Django 4.2, celery 5.3, redis 5.0 ...
+python manage.py migrate
+python manage.py createsuperuser
+
+./start_redis.sh                     # Redis on :6379
+./start_celery.sh                    # Celery worker with CUDA_VISIBLE_DEVICES=0
+python manage.py runserver 0.0.0.0:8888
+# or: ./start_all.sh  (Redis + Celery + Django together)
 ```
 
-`settings.py` 中的同名项是默认值,`.env` 里的配置优先生效。更换发件邮箱时只改 `.env` 即可。
+`start_all.sh` / `stop_all.sh` manage pid files under `logs/`.
 
-**常见错误对照**:
+---
 
-| 报错 | 原因 |
-|------|------|
-| `535 Error: authentication failed` | 填了登录密码而非授权码 |
-| `501/553 发件人拒绝` | `DEFAULT_FROM_EMAIL` 与登录账号不一致 |
-| 邮件进垃圾箱 | 163 自发信正常现象,提醒用户查收垃圾邮件文件夹 |
+## 4. Using the Web Interface
 
-### 2. 域名与站点地址 (SITE_URL)
+All screenshots in this section are taken from the live instance (1600 px wide, fixed
+footer hidden). They show the default CMGNet-SPrompt mode.
 
-`SITE_URL` 决定**注册验证邮件里链接指向的地址**,必须填写用户能实际访问到的公网地址。系统通过 SSH 反向隧道暴露到公网:
+### 4.1 Home page (`/`)
 
-```bash
-# .env
-SITE_URL=http://118.31.69.203:8888/
+- Hero section and an overview card for each prediction mode; **CMGNet-SPrompt** is marked *Default*.
+- Live counters: total / pending / processing / completed / failed tasks.
+- Recent task list.
+
+### 4.2 Submit page (`/submission/`)
+
+![Submit page — CMGNet-SPrompt preselected, advanced options expanded](docs/screenshots/submit.png)
+
+1. **Task name** — free text (required).
+2. **Task type** — `single_molecule` or `batch`.
+3. **Input** — either paste chemical shifts (comma-separated, e.g. `176.49, 166.02, 153.61`)
+   **or** upload a CSV (columns `id, NMR`, max 5000 rows). Exactly one of the two is required.
+4. **Advanced options** (collapsible):
+   - **Model Selection** — three radio buttons. `CMGNet-SPrompt (default)` is preselected.
+   - **XGBoost threshold** — 0.1–0.999 (default `0.5`). Also acts as the SPrompt decision threshold.
+   - **Top-K predictions** — 1–30 (default `10`). Used by CMGNet-SPrompt and Ensemble.
+5. Submit → redirected to the task queue.
+
+### 4.3 Queue page (`/queue/`)
+
+![Queue page — Mode column shows CMGNet-SPrompt badges](docs/screenshots/queue.png)
+
+- Columns: Task ID, Task name, User, **Mode**, Status, Progress, Positive/Total, Actions.
+- The **Mode** column shows a coloured badge: `CMGNet-SPrompt` (teal), `Ensemble` (purple),
+  `XGBoost` (orange). Tasks created before the mode field existed default to CMGNet-SPrompt.
+- Rows refresh automatically; finished tasks link to the result page.
+
+### 4.4 Result pages
+
+The result layout is chosen by the task's prediction mode.
+
+![CMGNet-SPrompt result page — same layout as the Ensemble result page](docs/screenshots/result-sprompt.png)
+
+**CMGNet-SPrompt result page** (`templates/core_detection/result_sprompt.html`) keeps the
+same layout as the original Ensemble result page: one header card with *All Results*,
+an **NMR Shift Analysis** summary card on the left, the **NMR Spectrum Visualization**
+chart on the right, and a *CMGNet-SPrompt Prediction Results* card below.
+
+| Rank | SMILES Structure | Has Core | XGBoost Probability |
+| --- | --- | --- | --- |
+| 1 | RDKit.js 2D depiction, quinolone scaffold in pink, SMILES printed underneath | Yes | 0.9871 |
+| 2 | … | … | 0.9871 |
+
+- Summary table: task name, task ID, data ID, sample selector (batch tasks only, each
+  option shows that sample's XGBoost probability), core / non-core decision, the
+  XGBoost probability bar, the SPrompt core badge and the prediction mode.
+- The prediction table has the same columns and styling as the Ensemble page
+  (`table table-striped table-sm`, DataTables search / paging, dark card headers,
+  same buttons). Each SMILES is drawn by RDKit.js in the browser
+  (`/static/rdkit/RDKit_minimal.js`) and the SMILES string is printed under the
+  structure. The quinolone core scaffold is detected with SMARTS
+  (`O=c1c(C(=O)[O,N])c[n]c2ccccc12`, falling back to the ring-only and
+  naphthyridone patterns) and highlighted in pink; if a result already carries
+  `core_atom_indices`, those are used as a fallback.
+- No per-model breakdown (no CMGNet frag / SMILES tabs).
+- Processing, failed and pending tasks show the same status alerts as the Ensemble page.
+
+![Single-sample CMGNet-SPrompt result](docs/screenshots/result-sprompt-single.png)
+
+**Ensemble / XGBoost result page** keeps the original rich view: probability bar,
+CMGNet frag + SMILES tabs, RDKit.js structure rendering, NMR shift chart, logs.
+
+### 4.5 Contact page (`/contact/`)
+
+Support form; messages are stored as `ContactMessage` records and visible in the admin.
+
+### 4.6 Web routes, JSON APIs
+
+All routes are mounted at the site root (`http://localhost:8888`). Every route requires a
+logged-in session except registration / login / email verification / password reset.
+`get_user_task_or_404` enforces per-user isolation, so another user's task returns **404**
+(not 403).
+
+| Route | Method | Purpose |
+| --- | --- | --- |
+| `/` | GET | Dashboard |
+| `/submission/` | GET / POST | Submission form; POST (AJAX) returns JSON |
+| `/queue/` | GET | Task queue |
+| `/task/<task_id>/` | GET | Task detail and processing logs |
+| `/task/<task_id>/result/` | GET | Result page — `result_sprompt.html` for `cmgnet_sprompt`, `result.html` otherwise; `?id=N` selects sample N |
+| `/contact/` | GET / POST | Contact form |
+| `/register/`, `/login/`, `/logout/` | GET / POST | Email-based accounts |
+| `/verify-email/<token>/` | GET | Activates the account (link valid 48 h) |
+| `/forgot-password/`, `/reset-password/<token>/` | GET / POST | Password reset |
+| `/api/check-email/` | GET | Email availability check used by the register form |
+| `/task/<task_id>/delete/` | POST | Delete own task |
+| `/task/<task_id>/download/` | GET | Download raw `result.json` |
+| `/task/<task_id>/download-batch-results/` | GET | Download the batch result JSON |
+| `/task/<task_id>/result/<result_id>/download/` | GET | Download one sample's JSON |
+| `/api/task-status/<task_id>/` | GET | Status / progress / `result_data` polling (queue page) |
+| `/api/queue-stats/` | GET | Per-user task counters |
+| `/api/recent-tasks/?limit=10` | GET | Recent tasks of the current user |
+| `/admin/` | GET | Django admin (superuser only): approve users, inspect tasks |
+
+**Submission request** — normal form POST to `/submission/` with the CSRF token:
+
+| Field | Required | Values |
+| --- | --- | --- |
+| `task_name` | yes | free text |
+| `task_type` | no | `single_molecule` (default) / `batch` |
+| `input_nmr` | one of the two | comma-separated shifts |
+| `input_file` | one of the two | CSV (`id,NMR`), ≤ 5000 rows |
+| `model_selection` | no | `cmgnet_sprompt` (default) / `ensemble` / `xgboost` |
+| `xgboost_threshold` | no | `0.1`–`0.999`, default `0.5`, clipped server-side |
+| `topk` | no | `1`–`30`, default `10` (forced to `1` for `xgboost`) |
+| `user_name`, `email` | no | display name / notification address |
+
+**Submission response**:
+
+```json
+{"success": true, "task_id": "NMR_20261126040547_98d561df",
+ "task_name": "SPrompt E2E test", "total_count": 1,
+ "message": "Task submitted successfully"}
 ```
 
-当前部署形态:
+**Status API response** (`/api/task-status/<task_id>/`) — the queue and result pages poll it:
 
-```
-用户浏览器 ──> http://118.31.69.203:8888 (公网服务器)
-                    │ SSH 反向隧道 (autossh)
-                    ▼
-              http://127.0.0.1:8888 (本机 Django)
-```
-
-隧道管理(在项目机器上执行):
-
-```bash
-# 启动(需先确保 Django 已在 8888 端口运行)
-bash core_detection/start_ssh_tunnel.sh
-
-# 手动方式
-autossh -M 0 -o ServerAliveInterval=30 -o ExitOnForwardFailure=yes \
-    -N -R 8888:127.0.0.1:8888 root@118.31.69.203
+```json
+{"task_id": "NMR_20261126040547_98d561df", "task_name": "...", "status": "completed",
+ "progress": 100, "current_step": "Processing completed",
+ "submitted_at": "2026-11-26T04:05:47+08:00",
+ "processing_start_time": "...", "processing_end_time": "...",
+ "processing_duration": 25.9, "celery_status": {"state": "SUCCESS", "info": null},
+ "result_data": {"batch_mode": true, "sample_results": ["..."]},
+ "error_message": null}
 ```
 
-**注意**: 服务器 IP 或端口变化后,必须同步更新 `.env` 中的 `SITE_URL`,否则用户收到的验证链接打不开。
+`result_data` is only non-null when `status == "completed"`; it has the same schema as
+`result.json` (Section 6). `error_message` is only filled for `failed` tasks.
 
-### 3. 邮箱真实存在性校验
+---
 
-注册时系统会在前后端两层校验邮箱是否真实存在(`core_detection/email_verify.py`):
+## 5. Input Format
 
-- 查询邮箱域名的 **MX 记录**,域名不存在直接拒绝
-- 连接收件方邮件服务器做 **SMTP RCPT 探测**,用户不存在返回"邮箱不存在"
-- QQ/Gmail 等不响应探测的服务器,不阻断注册,由验证邮件兜底
-- 依赖 `dnspython`、`py3-validate-email`(`pip install -r requirements.txt` 已含)
-
-AJAX 校验端点: `GET /api/check-email/?email=xxx@example.com`
-
-### 4. 注册流程全景
+**Pasted text** — one sample, comma/space separated <sup>13</sup>C chemical shifts (ppm):
 
 ```
-用户填写(显示名/邮箱/密码)
-  → 前端 AJAX 实时校验(格式/已注册/邮箱存在)
-  → 后端再次校验(双保险)
-  → 发送验证邮件(48小时有效)
-  → 用户点击邮件链接 → 账号激活 + 自动登录 → 跳转主页
-  → 之后用邮箱(或用户名)正常登录
+176.49, 166.02, 153.61, 148.25, 121.30, 112.05, 107.48
 ```
 
-管理员仍可在 `/admin/` 查看/禁用用户(审批环节已移除,邮箱验证即激活)。
+**CSV upload** — one row per sample, header required:
 
-## API Endpoints
-
-- `GET /api/task-status/<task_id>/` - Get task status
-- `GET /api/queue-stats/` - Get queue statistics
-- `GET /api/recent-tasks/` - Get recent tasks
-
-## Admin Access
-
-- **URL**: `http://localhost:8888/admin`（公网: `http://118.31.69.203:8888/admin`）
-- **Username**: `admin`
-- **初始密码**: `NMRadmin2026!`（首次登录后请及时在 `/admin/` 修改密码）
-- `admin` 账号仅用用户名登录(不接邮箱)
-
-## Development
-
-### Running Tests
-
-```bash
-python manage.py test core_detection
+```csv
+id,NMR
+1,"176.49,166.02,153.61,148.25"
+2,"175.4,164.8,152.9"
 ```
 
-### Creating New Tasks
+Validation: each row must contain numeric shifts; rows failing validation are skipped
+and reported. `total_count` in the task reflects the number of valid rows.
 
-Add new tasks to `core_detection/tasks.py`:
+---
+
+## 6. Output Format
+
+Results are written to `result/<celery_task_id>/result.json` and stored on the task
+(`NMRTask.result_data`). Batch schema:
+
+```jsonc
+{
+  "batch_mode": true,
+  "total_samples": 2,
+  "positive_samples": 1,
+  "overall_positive_rate": 0.5,
+  "sample_results": [
+    {
+      "sample_id": 1,
+      "nmr_shifts": [176.49, 166.02, ...],
+      "nmr_count": 7,
+      "prediction_mode": "cmgnet_sprompt",
+      "xgboost": {
+        "probability": 0.9871,
+        "is_core_molecule": true,
+        "prediction": "core_molecule"
+      },
+      "cmgnet_sprompt": {
+        "predictions": [
+          { "rank": 1, "smiles": "O=C(O)c1...", "is_valid": true,
+            "has_core_structure": true, "xgboost_probability": 0.9871 }
+        ]
+      },
+      "integrated_decision": {
+        "is_core_molecule": true,
+        "final_prediction": "core_molecule",
+        "confidence": 0.9871,
+        "method": "cmgnet_sprompt"
+      }
+    }
+  ],
+  "performance_summary": { "...": "model benchmark metadata" }
+}
+```
+
+- `ensemble` mode adds `cmgnet_frag`, `cmgnet_smiles` and a 3-vote `integrated_decision`
+  (`positive_votes`, `total_votes`).
+- `xgboost` mode contains only the `xgboost` block plus `integrated_decision`.
+- The uploaded CSV is copied to `result/<celery_task_id>/ori.csv` for traceability.
+
+---
+
+## 7. Programmatic Use
 
 ```python
-@shared_task
-def your_new_task(param1, param2):
-    # Your task logic here
-    return result
+from core_detection.ensemble_nmr_predictor import EnsembleNMRPredictor
+
+predictor = EnsembleNMRPredictor()
+
+shifts = [176.49, 166.02, 153.61, 148.25, 121.30, 112.05, 107.48]
+
+result = predictor.predict(
+    nmr_list=[shifts],                 # list of samples; one sample here
+    celery_task_id="manual_test_001",  # optional: also writes result/<id>/result.json
+    xgboost_threshold=0.5,
+    num_returns=10,
+    prediction_mode="cmgnet_sprompt",  # default in the web app; "ensemble" / "xgboost_only" also valid
+)
+
+sample = result["sample_results"][0]
+print(sample["xgboost"]["probability"])
+for p in sample["cmgnet_sprompt"]["predictions"]:
+    print(p["rank"], p["smiles"])
 ```
 
-### Adding New Pages
+Lower-level predictors:
 
-1. Create view function in `core_detection/views.py`
-2. Add URL pattern in `core_detection/urls.py`
-3. Create template in `core_detection/templates/`
+```python
+from core_detection.xgboost_predict import XGBoostPredictor
+from core_detection.cmgnet_predict import CMGNetPredictor
 
-## Troubleshooting
+print(XGBoostPredictor().predict(shifts))                    # {'probability': 0.9871, ...}
 
-### Celery Issues
+cmg = CMGNetPredictor()
+print(cmg.predict(shifts, num_returns=10, mode="nmr+frag"))   # scaffold-prompted generation
+print(cmg.predict(shifts, num_returns=10, mode="frag"))       # fragment-first decoding
+print(cmg.predict(shifts, num_returns=10, mode="smiles"))     # pure SMILES decoding
+```
 
-- Check Celery logs: `logs/celery.log`
-- Ensure Redis is running: `redis-cli ping`
-- Restart Celery: `./stop_all.sh && ./start_all.sh`
+---
 
-### Database Issues
+## 8. Code Map
 
-- Reset database: `rm db.sqlite3 && python manage.py migrate`
-- Create superuser: `python manage.py createsuperuser`
+| Path | Purpose |
+| --- | --- |
+| `core_detection/models.py` | `NMRTask`, `TaskLog`, `ContactMessage`, `SystemStatistics` |
+| `core_detection/views.py` | Pages + JSON APIs; selects result template by `prediction_mode` |
+| `core_detection/tasks.py` | Celery `process_nmr_task`; maps `model_selection` → `prediction_mode` |
+| `core_detection/ensemble_nmr_predictor.py` | Mode dispatch, `_sprompt_prediction`, `_ensemble_prediction`, `_xgboost_only_prediction`, `_save_result` |
+| `core_detection/xgboost_predict.py` | CReSS-XGBoost classifier |
+| `core_detection/cmgnet_predict.py` | CMGNet Transformer (`mode="frag" / "smiles" / "nmr+frag"`) |
+| `templates/core_detection/home.html` | Dashboard incl. prediction-mode cards |
+| `templates/core_detection/submit.html` | Submission form (CMGNet-SPrompt preselected) |
+| `templates/core_detection/queue.html` | Queue with Mode column |
+| `templates/core_detection/result.html` | Rich result page (Ensemble / XGBoost) |
+| `templates/core_detection/result_sprompt.html` | CMGNet-SPrompt result page, same layout as `result.html` (summary + NMR chart + RDKit.js structure table) |
+| `templates/core_detection/base.html` | Layout + EN/中文 translation dictionary |
+| `result/<celery_task_id>/` | `result.json`, `ori.csv` |
+| `docs/screenshots/` | Screenshots used in this README (1600 px wide, fixed footer hidden) |
+| `docs/README.html`, `docs/README.pdf` | Self-contained copies of this manual with the screenshots embedded |
 
-### Static Files
+---
 
-- Collect static files: `python manage.py collectstatic`
-- Clear browser cache if styles don't load
+## 9. Adding / Changing a Mode
 
-## Technologies Used
+1. `views.py` — add the new value to the `model_selection` whitelist.
+2. `tasks.py` — map it in the `prediction_mode` dictionary.
+3. `ensemble_nmr_predictor.py` — add an `elif prediction_mode == ...` branch and an
+   `_your_prediction(...)` method that fills `sample_result` and sets
+   `sample_result["integrated_decision"]`.
+4. `submit.html` — add a radio button with the same `value`.
+5. `views.py` `task_result` — if the mode needs its own layout, render a dedicated template.
 
-- **Backend**: Django 4.2+, Python 3.8+
-- **Task Queue**: Celery 5.3+
-- **Cache/Message Broker**: Redis 5.0+
-- **Frontend**: Bootstrap 5, jQuery
-- **Database**: SQLite (default)
-- **Static Files**: WhiteNoise
+---
 
-## License
+## 10. Troubleshooting
 
-This project is for academic and research purposes.
+| Symptom | Check |
+| --- | --- |
+| Pages load but tasks stay *Pending* | Celery worker running? `docker compose logs -f` / `logs/celery.log`; Redis up? `redis-cli ping` |
+| Task fails with CUDA error | `docker compose exec nmr-core-system python -c "import torch;print(torch.cuda.is_available())"`; host GPU must be the 4090 (GPU 1) |
+| `TemplateDoesNotExist: result_sprompt.html` | File not uploaded to the server, or container restarted before upload; verify `templates/core_detection/result_sprompt.html` |
+| Mode column shows *CMGNet-SPrompt* for old tasks | Expected: `parameters.model_selection` is absent for legacy tasks, the template falls back to the default |
+| Old task opens the rich result page | Its `prediction_mode` is `ensemble`/`xgboost`; only `cmgnet_sprompt` tasks use the minimal page |
+| No SMILES in SPrompt results | Check the Celery log for `SPrompt generation failed`; usually the CMGNet checkpoint path or GPU memory |
+| `result.json` missing | `../result` volume not mounted; code writes to `/app/result/<celery_task_id>/` |
 
-## Support
+**Useful commands**
 
-For issues or questions, use the contact form in the application or check the logs in the `logs/` directory.
+```bash
+docker compose logs -f --tail=200 nmr-core-system
+tail -f logs/celery.log
+curl -s -o /dev/null -w "%{http_code}\n" http://localhost:8888/
+docker compose exec nmr-core-system python manage.py check
+```
+
+---
+
+## 11. Notes
+
+- F1 benchmark of the underlying model: **96.2%** (quinolone scaffold detection).
+- `xgboost_threshold` is used both for the classification decision and as the SPrompt
+  decision threshold shown on the result page.
+- Batch predictions are processed sequentially per sample inside one Celery task; keep
+  uploads ≤ 5000 rows to bound runtime.
+- The translation dictionary lives in `base.html`; when you add a `data-i18n` key to a
+  template, add the English and Chinese strings there too, otherwise the language
+  switcher will leave that element untranslated.

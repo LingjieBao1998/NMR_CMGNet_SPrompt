@@ -107,6 +107,7 @@
                                 <th style="font-weight: 700; color: #05998B;" data-i18n="task_id_header">🔖 Task ID</th>
                                 <th style="font-weight: 700; color: #05998B;" data-i18n="task_name_header">📝 Task Name</th>
                                 <th style="font-weight: 700; color: #05998B;" data-i18n="user_name_header">👤 User</th>
+                                <th style="font-weight: 700; color: #05998B;">🤖 Mode</th>
                                 <th style="font-weight: 700; color: #05998B;" data-i18n="status_header">📊 Status</th>
                                 <th style="font-weight: 700; color: #05998B;" data-i18n="progress_header">⏳ Progress</th>
                                 <th style="font-weight: 700; color: #05998B;" data-i18n="positive_total_header">🎯 Positive/Total</th>
@@ -128,6 +129,13 @@
                                     {% else %}
                                         <span style="color: #adb5bd; font-style: italic;">-</span>
                                     {% endif %}
+                                </td>
+                                <td>
+                                    {% with m=task.parameters.model_selection|default:"cmgnet_sprompt" %}
+                                    <span class="badge" style="font-weight:600; padding:6px 12px; border-radius:20px; background:{% if m == 'cmgnet_sprompt' %}#05998B{% elif m == 'ensemble' %}#6f42c1{% else %}#fd7e14{% endif %}; color:#fff;">
+                                        {% if m == 'cmgnet_sprompt' %}CMGNet-SPrompt{% elif m == 'ensemble' %}Ensemble{% else %}XGBoost{% endif %}
+                                    </span>
+                                    {% endwith %}
                                 </td>
                                 <td>
                                     <span class="badge enhanced-badge bg-{% if task.status == 'completed' %}success{% elif task.status == 'processing' %}warning{% elif task.status == 'failed' %}danger{% else %}secondary{% endif %}" style="font-weight: 600; padding: 6px 12px; border-radius: 20px;">

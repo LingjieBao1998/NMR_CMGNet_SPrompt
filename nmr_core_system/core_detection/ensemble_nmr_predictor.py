@@ -214,6 +214,8 @@ class EnsembleNMRPredictor:
                 self._xgboost_only_prediction(sample_result, nmr_shifts, xgboost_threshold)
             elif prediction_mode == "cmgnet_only" or prediction_mode == "cmgnet":
                 self._cmgnet_only_prediction(sample_result, nmr_shifts, num_returns, use_top_k)
+            elif prediction_mode in ("cmgnet_sprompt", "sprompt"):
+                self._sprompt_prediction(sample_result, nmr_shifts, xgboost_threshold, num_returns)
             else:  # ensemble模式
                 self._ensemble_prediction(sample_result, nmr_shifts, xgboost_threshold, num_returns, use_top_k)
 
@@ -423,6 +425,76 @@ class EnsembleNMRPredictor:
 
         # 3. 集成决策（优化的投票机制）
         self._make_integrated_decision(sample_result, xgb_is_core, frag_has_core, smiles_has_core)
+
+    def _sprompt_prediction(self, sample_result: Dict, nmr_shifts: List[float],
+                            xgboost_threshold: float, num_returns: int):
+        """CMGNet-SPrompt prediction (default mode).
+
+        The scaffold prompt / core-membership probability is supplied by the
+        XGBoost classifier (CReSS-XGBoost).  CMGNet then performs scaffold-
+        prompted (nmr+frag) generation to produce candidate SMILES.  Each
+        returned prediction carries the XGBoost probability together with its
+        SMILES, which is exactly what the SPrompt result page displays.
+        """
+        print(f"\n🧬 CMGNet-SPrompt prediction (XGBoost-prompted)...")
+
+        # 1. XGBoost provides the core probability (the "SPrompt").
+        xgb_probability = 0.0
+        xgb_is_core = False
+        if self.xgboost_predictor:
+            try:
+                xgb_result = self.xgboost_predictor.predict(list(nmr_shifts))
+                xgb_probability = float(xgb_result['probability'])
+                xgb_is_core = xgb_probability >= xgboost_threshold
+                sample_result["xgboost"] = {
+                    "probability": xgb_probability,
+                    "is_core_molecule": bool(xgb_is_core),
+                    "prediction": "core_molecule" if xgb_is_core else "non_core_molecule"
+                }
+                print(f"   ✅ XGBoost (SPrompt): {xgb_probability:.4f} -> {xgb_is_core}")
+            except Exception as e:
+                print(f"   ❌ XGBoost prediction failed: {e}")
+                sample_result["xgboost"] = {"error": str(e)}
+        else:
+            sample_result["xgboost"] = {"error": "XGBoost predictor unavailable"}
+
+        # 2. Scaffold-prompted CMGNet generation (nmr+frag).
+        predictions = []
+        if self.cmgnet_predictor:
+            try:
+                sp_result = self.cmgnet_predictor.predict(
+                    list(nmr_shifts),
+                    mode="nmr+frag",
+                    num_returns=num_returns
+                )
+                for p in sp_result.get("top_predictions", [])[:num_returns]:
+                    predictions.append({
+                        "rank": p.get("rank"),
+                        "smiles": p.get("smiles"),
+                        "is_valid": p.get("is_valid", False),
+                        "has_core_structure": p.get("has_core_structure", False),
+                        # keep the detected core so the result page can highlight it
+                        "core_structure": p.get("core_structure", ""),
+                        "core_atom_indices": p.get("core_atom_indices", []),
+                        "xgboost_probability": xgb_probability,
+                    })
+                print(f"   ✅ SPrompt generation: {len(predictions)} candidates")
+            except Exception as e:
+                print(f"   ❌ SPrompt generation failed: {e}")
+                sample_result["cmgnet_sprompt"] = {"error": str(e)}
+
+        if "cmgnet_sprompt" not in sample_result:
+            sample_result["cmgnet_sprompt"] = {"predictions": predictions}
+
+        # 3. Decision driven by the XGBoost prompt probability.
+        sample_result["integrated_decision"] = {
+            "is_core_molecule": bool(xgb_is_core),
+            "final_prediction": "core_molecule" if xgb_is_core else "non_core_molecule",
+            "confidence": xgb_probability,
+            "method": "cmgnet_sprompt",
+            "performance_reference": f"XGBoost {self.PERFORMANCE_BENCHMARK['xgboost']['accuracy']:.2%} accuracy + scaffold-prompted CMGNet"
+        }
+        print(f"\n🎯 SPrompt decision: {xgb_is_core} (p={xgb_probability:.4f})")
 
     def _make_cmgnet_decision(self, sample_result: Dict, use_top_k: bool):
         """基于CMGNet结果做决策"""

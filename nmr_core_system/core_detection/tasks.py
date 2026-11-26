@@ -37,7 +37,7 @@ def process_nmr_task(self, task_id):
 
         # Get task parameters
         parameters = task.parameters
-        model_selection = parameters.get('model_selection', 'ensemble')
+        model_selection = parameters.get('model_selection', 'cmgnet_sprompt')
         xgboost_threshold = parameters.get('xgboost_threshold', 0.5)
         topk = parameters.get('topk', 10)
 
@@ -233,7 +233,11 @@ def process_nmr_task(self, task_id):
             if step_name == "prediction":
                 logger.info(f"Running NMR prediction with {model_selection} model")
                 try:
-                    prediction_mode = "ensemble" if model_selection == "ensemble" else "xgboost_only"
+                    prediction_mode = {
+                        "ensemble": "ensemble",
+                        "xgboost": "xgboost_only",
+                        "cmgnet_sprompt": "cmgnet_sprompt",
+                    }.get(model_selection, "cmgnet_sprompt")
 
                     # Call the ensemble predictor
                     prediction_result = predictor.predict(

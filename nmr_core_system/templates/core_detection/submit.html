@@ -133,14 +133,17 @@
                             <div class="mb-4">
                                 <label class="form-label" style="font-weight: 600; color: #495057;" data-i18n="model_selection">🤖 Model Selection</label>
                                 <div class="btn-group" role="group" style="width: 100%;">
-                                    <input type="radio" class="btn-check" id="model_ensemble" name="model_selection" value="ensemble" checked>
-                                    <label class="btn btn-outline-primary" for="model_ensemble" style="border-radius: 8px 0 0 8px;">Ensemble Model</label>
-                                    
+                                    <input type="radio" class="btn-check" id="model_sprompt" name="model_selection" value="cmgnet_sprompt" checked>
+                                    <label class="btn btn-outline-primary" for="model_sprompt" style="border-radius: 8px 0 0 8px;">CMGNet-SPrompt (default)</label>
+
+                                    <input type="radio" class="btn-check" id="model_ensemble" name="model_selection" value="ensemble">
+                                    <label class="btn btn-outline-primary" for="model_ensemble" style="border-radius: 0;">Ensemble Model</label>
+
                                     <input type="radio" class="btn-check" id="model_xgboost" name="model_selection" value="xgboost">
                                     <label class="btn btn-outline-primary" for="model_xgboost" style="border-radius: 0 8px 8px 0;">XGBoost Only</label>
                                 </div>
-                                <div class="form-text" style="color: #6c757d; margin-top: 8px;" data-i18n="model_help_text">💡 Choose between ensemble model (recommended) or XGBoost-only model.</div>
-                                <input type="hidden" id="model_selection" name="model_selection" value="ensemble">
+                                <div class="form-text" style="color: #6c757d; margin-top: 8px;" data-i18n="model_help_text">💡 Default: CMGNet-SPrompt (XGBoost probability + scaffold-prompted SMILES). Ensemble and XGBoost-only remain available.</div>
+                                <input type="hidden" id="model_selection" name="model_selection" value="cmgnet_sprompt">
                             </div>
                             
                             <!-- Enhanced XGBoost Threshold -->
@@ -164,7 +167,7 @@
                                        data-i18n-placeholder="topk_placeholder"
                                        placeholder="Enter number between 1 and 30"
                                        style="border-radius: 12px; border: 2px solid #e9ecef; padding: 12px 15px; font-size: 1rem; transition: border-color 0.3s;">
-                                <div class="form-text" style="color: #6c757d; margin-top: 8px;" data-i18n="topk_help_text">💡 Number of top predictions to generate (1-30, default: 10). Only applicable for Ensemble model.</div>
+                                <div class="form-text" style="color: #6c757d; margin-top: 8px;" data-i18n="topk_help_text">💡 Number of top predictions to generate (1-30, default: 10). Applies to CMGNet-SPrompt and Ensemble modes.</div>
                             </div>
                         </div>
                     </div>
@@ -209,7 +212,7 @@
                     <h6 style="color: #05998B; font-weight: 700; margin-bottom: 12px; font-size: 1rem;" data-i18n="guidelines_advanced">⚙️ Advanced Options:</h6>
                     <ul style="padding-left: 20px; line-height: 1.8;">
                         <li data-i18n="guidelines_threshold"><strong style="color: #05998B;">XGBoost Threshold</strong> - Set confidence threshold (0.1-0.999, default: 0.5) for the Ensemble model</li>
-                        <li data-i18n="guidelines_topk"><strong style="color: #05998B;">Top-K Predictions</strong> - Number of top predictions to generate for Ensemble model (1-30, default: 10)</li>
+                        <li data-i18n="guidelines_topk"><strong style="color: #05998B;">Top-K Predictions</strong> - Number of top predictions to generate for CMGNet-SPrompt and Ensemble models (1-30, default: 10)</li>
                     </ul>
                 </div>
             </div>
@@ -322,7 +325,7 @@ document.getElementById('taskForm').addEventListener('submit', function(e) {
 
     // Get advanced options
     const modelSelectionElement = document.getElementById('model_selection');
-    const modelSelection = modelSelectionElement ? modelSelectionElement.value : 'ensemble';
+    const modelSelection = modelSelectionElement ? modelSelectionElement.value : 'cmgnet_sprompt';
     
     const xgboostThresholdElement = document.getElementById('xgboost_threshold');
     const xgboostThreshold = xgboostThresholdElement ? parseFloat(xgboostThresholdElement.value) : 0.5;
@@ -331,7 +334,7 @@ document.getElementById('taskForm').addEventListener('submit', function(e) {
     const topk = topkElement ? parseInt(topkElement.value) : 10;
 
     // Validate model selection
-    if (!['ensemble', 'xgboost'].includes(modelSelection)) {
+    if (!['ensemble', 'xgboost', 'cmgnet_sprompt'].includes(modelSelection)) {
         e.preventDefault();
         showError('Please select a valid model option.');
         return false;
@@ -351,10 +354,10 @@ document.getElementById('taskForm').addEventListener('submit', function(e) {
         console.log('XGBoost threshold clipped to:', clippedThreshold);
     }
 
-    // Validate topk predictions (only for Ensemble model)
-    if (modelSelection === 'ensemble' && (isNaN(topk) || topk < 1 || topk > 30)) {
+    // Validate topk predictions (Ensemble and CMGNet-SPrompt)
+    if ((modelSelection === 'ensemble' || modelSelection === 'cmgnet_sprompt') && (isNaN(topk) || topk < 1 || topk > 30)) {
         e.preventDefault();
-        showError('Please enter a valid number of predictions between 1 and 30 for Ensemble model.');
+        showError('Please enter a valid number of predictions between 1 and 30.');
         return false;
     }
 
@@ -522,7 +525,7 @@ document.querySelectorAll('input[name="model_selection"]').forEach(function(radi
         
         // Show/hide topk field based on model selection
         const topkField = document.getElementById('topk').closest('.mb-4');
-        if (this.value === 'ensemble') {
+        if (this.value === 'ensemble' || this.value === 'cmgnet_sprompt') {
             topkField.style.display = 'block';
         } else {
             topkField.style.display = 'none';
