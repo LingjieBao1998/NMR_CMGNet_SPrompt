@@ -3,7 +3,7 @@ from django.contrib.auth.decorators import login_required
 from django.http import JsonResponse, HttpResponse, FileResponse
 from django.contrib.auth.models import User
 from django.core.paginator import Paginator
-from django.db.models import Q, Count, Avg
+from django.db.models import Q, Count, Avg, Sum
 from django.utils import timezone
 from datetime import datetime, timedelta
 import json
@@ -165,6 +165,12 @@ def home(request):
     return render(request, 'core_detection/home.html', context)
 
 
+## 用户 2026-12-07：每用户每日分子提交上限（自然日按 Asia/Shanghai，见 settings.TIME_ZONE）。
+#   统计口径：NMRTask.submitted_at 落在今天的所有任务（含 failed，因为失败任务同样消耗
+#   GPU worker 资源）的 total_count 之和；文本提交固定算 1 个分子。
+DAILY_MOLECULE_LIMIT = 10000
+
+
 @login_required
 def submit_task(request):
     """Submit new task page"""
@@ -282,6 +288,20 @@ def submit_task(request):
                     return JsonResponse({
                         'error': f'Error reading uploaded CSV file: {str(e)}'
                     }, status=400)
+
+            # 每用户每日分子总量限额：今天已提交 total_count 之和 + 本次 total_count
+            # 不得超过 DAILY_MOLECULE_LIMIT（用户 2026-12-07：10000/天）。
+            # 超限返回 400，前端 AJAX 按现有 error 键展示。
+            used_today = NMRTask.objects.filter(
+                submitted_by=request.user,
+                submitted_at__date=timezone.localdate(),
+            ).aggregate(total=Sum('total_count'))['total'] or 0
+            if used_today + total_count > DAILY_MOLECULE_LIMIT:
+                return JsonResponse({
+                    'error': f'Daily molecule limit exceeded: you have submitted {used_today} '
+                             f'molecules today (limit {DAILY_MOLECULE_LIMIT}/day), and this request '
+                             f'adds {total_count} more. Please reduce the batch size or try again tomorrow.'
+                }, status=400)
 
             # 任务归属当前登录用户（数据隔离）
             # Create new task
@@ -534,6 +554,45 @@ def task_detail(request, task_id):
     return render(request, 'core_detection/detail.html', context)
 
 
+## 用户 2026-12-07：结果页根本性容错（gpu05 部署事故 2026-12-07 复盘后加）
+#   worker 端某个 predictor 加载/推理失败时，ensemble_nmr_predictor 会在
+#   sample_result 里写入 {'error': ...}（而不是带 probability/predictions 的
+#   正常形状）。旧模板直接取 .probability/.predictions → VariableDoesNotExist
+#   → 结果页 500。这里把三种 predictor 结果 dict 在进模板前统一补全成
+#   "模板期望的键永远存在" 的形状；失败信息保留在 error 键，前端可据此展示
+#   "不可用" 而不是崩溃。
+def _normalize_xgboost_result(d):
+    """保证 xgboost 结果 dict 含模板所需键（probability 永远存在）。
+
+    Args:
+        d: worker 写入的 xgboost dict；正常形如
+           {'probability': float, 'is_core_molecule': bool, 'prediction': str}，
+           失败时是 {'error': str}。传 None/空也安全。
+    Returns:
+        补全后的新 dict（不修改入参）；正常形状原样保留。
+    """
+    d = dict(d or {})
+    if 'probability' not in d:
+        d['probability'] = 0.0
+        d['is_core_molecule'] = False
+        d['prediction'] = 'unavailable'
+    return d
+
+
+def _normalize_sprompt_result(d):
+    """保证 cmgnet_sprompt 结果 dict 的 predictions 键为 list（失败时是 {'error': ...}）。"""
+    d = dict(d or {})
+    d.setdefault('predictions', [])
+    return d
+
+
+def _normalize_list_result(d, list_key='top_predictions'):
+    """保证 cmgnet_frag/cmgnet_smiles 结果 dict 的候选 list 键存在（result.html 同类隐患）。"""
+    d = dict(d or {})
+    d.setdefault(list_key, [])
+    return d
+
+
 @login_required
 def task_result(request, task_id):
     """Task result page"""
@@ -605,10 +664,10 @@ def task_result(request, task_id):
                         'nmr_shift': specific_nmr_shift,
                         'predictions': specific_predictions,
                         'ensemble_result': ensemble_result,
-                        'xgboost_result': sample_data.get('xgboost', {}),
-                        'cmgnet_frag_result': sample_data.get('cmgnet_frag', {}),
-                        'cmgnet_smiles_result': sample_data.get('cmgnet_smiles', {}),
-                        'cmgnet_sprompt_result': sample_data.get('cmgnet_sprompt', {}),
+                        'xgboost_result': _normalize_xgboost_result(sample_data.get('xgboost', {})),
+                        'cmgnet_frag_result': _normalize_list_result(sample_data.get('cmgnet_frag', {})),
+                        'cmgnet_smiles_result': _normalize_list_result(sample_data.get('cmgnet_smiles', {})),
+                        'cmgnet_sprompt_result': _normalize_sprompt_result(sample_data.get('cmgnet_sprompt', {})),
                         'prediction_mode': sample_data.get('prediction_mode', task.parameters.get('model_selection', '')),
                         'total_shifts': len(sample_results),
                         'all_nmr_shifts': specific_nmr_shift if isinstance(specific_nmr_shift, list) else [specific_nmr_shift],  # Current sample NMR shifts for chart
@@ -625,10 +684,10 @@ def task_result(request, task_id):
                     'nmr_shift': specific_nmr_shift,
                     'predictions': specific_predictions,
                     'ensemble_result': ensemble_result,
-                    'xgboost_result': task.result_data.get('xgboost', {}),
-                    'cmgnet_frag_result': task.result_data.get('cmgnet_frag', {}),
-                    'cmgnet_smiles_result': task.result_data.get('cmgnet_smiles', {}),
-                    'cmgnet_sprompt_result': task.result_data.get('cmgnet_sprompt', {}),
+                    'xgboost_result': _normalize_xgboost_result(task.result_data.get('xgboost', {})),
+                    'cmgnet_frag_result': _normalize_list_result(task.result_data.get('cmgnet_frag', {})),
+                    'cmgnet_smiles_result': _normalize_list_result(task.result_data.get('cmgnet_smiles', {})),
+                    'cmgnet_sprompt_result': _normalize_sprompt_result(task.result_data.get('cmgnet_sprompt', {})),
                     'prediction_mode': task.result_data.get('prediction_mode', task.parameters.get('model_selection', '')),
                     'total_shifts': len(task.result_data.get('nmr_shifts', [])),
                     'all_nmr_shifts': task.result_data.get('nmr_shifts', []),

@@ -73,7 +73,7 @@
                                 <div class="file-upload-label" style="border-radius: 12px; border: 2px dashed #05998B; padding: 20px; text-align: center; background: #f8f9fa; cursor: pointer;" id="fileUploadLabel" data-i18n="file_upload_label">
                                     📁 Click to upload CSV file
                                 </div>
-                                <div class="form-text" style="color: #6c757d; margin-top: 10px;" data-i18n="csv_help_text">📋 Optional: Upload CSV file with columns: id, NMR. Maximum 5000 entries per file. Either this OR NMR data text is required.</div>
+                                <div class="form-text" style="color: #6c757d; margin-top: 10px;" data-i18n="csv_help_text">📋 Optional: Upload CSV file with columns: id, NMR. Maximum 5000 entries per file. Either this OR NMR data text is required. Daily limit: 10000 molecules per user.</div>
                             </div>
                         </div>
                     </div>
@@ -123,12 +123,13 @@
                                     <small class="text-muted" data-i18n="advanced_options_subtitle">Configure advanced analysis settings</small>
                                 </div>
                                 <button type="button" class="btn btn-outline-secondary btn-sm" id="toggleAdvancedBtn" style="border-radius: 20px; font-weight: 600;">
-                                    <i class="bi bi-chevron-down"></i> <span data-i18n="show_button">Show</span>
+                                    <i class="bi bi-chevron-up"></i> <span data-i18n="hide_button">Hide</span>
                                 </button>
                             </div>
                         </div>
-                        
-                        <div id="advancedOptionsContent" style="display: none;">
+
+                        <!-- 用户 2026-12-07：Advanced Options 默认展开（display: block），不再收起 -->
+                        <div id="advancedOptionsContent" style="display: block;">
                             <!-- Model Selection -->
                             <div class="mb-4">
                                 <label class="form-label" style="font-weight: 600; color: #495057;" data-i18n="model_selection">🤖 Model Selection</label>
@@ -197,6 +198,7 @@
                     <h6 style="color: #05998B; font-weight: 700; margin-bottom: 12px; font-size: 1rem;" data-i18n="guidelines_input_data">📊 Input Data:</h6>
                     <ul style="padding-left: 20px; line-height: 1.8;">
                         <li data-i18n="guidelines_input_text"><strong style="color: #05998B;"><sup>13</sup>C NMR Data</strong> OR <strong style="color: #05998B;">CSV File</strong> - Provide either <sup>13</sup>C NMR data (comma-separated values) OR upload a CSV file with columns: id, NMR (max 5000 entries per file). One of them is required, but not both.</li>
+                        <li data-i18n="guidelines_daily_limit"><strong style="color: #05998B;">Daily Quota</strong> - Each account can submit up to 10000 molecules per day (Asia/Shanghai time). Requests exceeding the quota will be rejected.</li>
                     </ul>
                 </div>
                 
@@ -211,7 +213,7 @@
                 <div class="guideline-section">
                     <h6 style="color: #05998B; font-weight: 700; margin-bottom: 12px; font-size: 1rem;" data-i18n="guidelines_advanced">⚙️ Advanced Options:</h6>
                     <ul style="padding-left: 20px; line-height: 1.8;">
-                        <li data-i18n="guidelines_threshold"><strong style="color: #05998B;">XGBoost Threshold</strong> - Set confidence threshold (0.1-0.999, default: 0.5) for the Ensemble model</li>
+                        <li data-i18n="guidelines_threshold"><strong style="color: #05998B;">XGBoost Threshold</strong> - Set confidence threshold (0.1-0.999, default: 0.5) for the CMGNet-SPrompt and Ensemble models</li>
                         <li data-i18n="guidelines_topk"><strong style="color: #05998B;">Top-K Predictions</strong> - Number of top predictions to generate for CMGNet-SPrompt and Ensemble models (1-30, default: 10)</li>
                     </ul>
                 </div>

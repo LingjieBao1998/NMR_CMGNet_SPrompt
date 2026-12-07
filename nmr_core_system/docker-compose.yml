@@ -51,7 +51,10 @@ services:
         sleep 2;
 
         # 启动Celery worker(容器内GPU cuda:0 = 宿主4090)
-        celery -A nmr_core_system worker --loglevel=info --logfile=logs/celery.log --pidfile=logs/celery.pid --detach;
+        # 用户 2026-12-07：--concurrency=1 GPU 任务串行——celery 默认并发=CPU核数(24)，
+        # 每个子进程会各自往同一张卡加载 CMGNet+BART 模型，多任务并发时 GPU OOM。
+        # 后续若升级多卡或加大显存可再调。
+        celery -A nmr_core_system worker --loglevel=info --concurrency=1 --logfile=logs/celery.log --pidfile=logs/celery.pid --detach;
         sleep 5;
 
         # 启动Django服务
