@@ -1,0 +1,14 @@
+# 远程(gpu05) kombu 兼容性修复层：FROM v1.0-web，降级 kombu/vine
+#
+## ZCode 2026-12-07：远端新构建的 kombu 5.6.2 在 Channel._get_client 里要求
+#   redis-py >= 6.1.0，与锁版的 redis==5.0.1 冲突（VersionMismatch，celery 连不上
+#   broker）。排查发现本地线上容器虽 pip 元数据同为 kombu 5.6.2，但其
+#   kombu/transport/redis.py 实际是旧版文件（检查只要求 >= 3.2.0，行号 1267 vs
+#   远端 2068，即本地容器被热修过）。远端取行为等价、来源干净的做法：
+#   降回 celery 5.3.4 同期的 kombu==5.3.4 + vine==5.0.0（kombu 5.3.x 接受 redis-py 5.x）。
+#   amqp 等传递依赖由 pip 一并解析到 5.3.4 时代版本。
+FROM my-nmr-service:v1.0-web
+
+RUN /opt/conda/envs/py310/bin/pip install --no-cache-dir \
+    -i https://pypi.tuna.tsinghua.edu.cn/simple \
+    "kombu==5.3.4" "vine==5.0.0"

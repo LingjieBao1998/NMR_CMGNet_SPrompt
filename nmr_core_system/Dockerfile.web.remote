@@ -1,0 +1,14 @@
+# 远程(gpu05)构建版 web 薄层：与 nmr_core_system/Dockerfile.web 同口径，
+# 仅 pip 走清华源。前置条件：my-nmr-service:v1.0 已由 Dockerfile.remote 构建。
+#
+## ZCode 2026-12-07：gpu05 构建链路第二段， FROM 本地已有的 v1.0（远程构建产物），
+#   不用改动包清单——与线上 my-nmr-service:v1.0-web 逐包对齐。
+FROM my-nmr-service:v1.0
+
+# 镜像内 setuptools 69.5.1 已带 pkg_resources，但线上 v1.0-web 实测装的是
+# setuptools<81（见原 Dockerfile.web 注释：pytorch_lightning 2.1.0 的
+# lightning_fabric import 需要 pkg_resources）——保持同一口径
+RUN /opt/conda/envs/py310/bin/pip install --no-cache-dir \
+    -i https://pypi.tuna.tsinghua.edu.cn/simple \
+    "setuptools<81" \
+    dnspython==2.8.0 py3-validate-email==1.0.5.post2 python-dotenv==1.0.1
