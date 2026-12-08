@@ -15,10 +15,11 @@ Including another URLconf
     2. Add a URL to urlpatterns:  path('blog/', include('blog.urls'))
 """
 from django.contrib import admin
-from django.urls import path, include
+from django.urls import path, include, re_path
 from django.conf import settings
 from django.conf.urls.static import static
 from django.shortcuts import redirect
+from django.views.static import serve as _static_serve
 
 # Admin redirect function
 def admin_redirect_view(request):
@@ -29,6 +30,13 @@ urlpatterns = [
     path('', include('core_detection.urls')),
 ]
 
+## 用户 2026-12-08：切 DEBUG=False（B 方案）后 media 不再由 static() 兜底，
+#   上传文件的 /media/ URL 改用 django.views.static.serve 无条件服务
+#   （内网工具站可接受；生产级替代是 nginx，WhiteNoise 只接管 /static/）。
+urlpatterns += [
+    re_path(r'^media/(?P<path>.*)$', _static_serve,
+            {'document_root': settings.MEDIA_ROOT}),
+]
+
 if settings.DEBUG:
-    urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
     urlpatterns += static(settings.STATIC_URL, document_root=settings.STATIC_ROOT)

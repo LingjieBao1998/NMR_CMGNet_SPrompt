@@ -46,6 +46,10 @@ services:
         # 应用数据库迁移
         python manage.py migrate --noinput;
 
+        # 用户 2026-12-08：DEBUG=False 后 runserver 不再自动服务 /static/，
+        # 由 WhiteNoise 从 STATIC_ROOT 读取，故每次启动前先收集静态文件
+        python manage.py collectstatic --noinput;
+
         # 启动Redis(容器内)
         redis-server --daemonize yes --port 6379 --logfile logs/redis.log --pidfile logs/redis.pid;
         sleep 2;
