@@ -459,8 +459,12 @@ class EnsembleNMRPredictor:
             sample_result["xgboost"] = {"error": "XGBoost predictor unavailable"}
 
         # 2. Scaffold-prompted CMGNet generation (nmr+frag).
+        # 用户 2026-12-08：XGBoost 判负（p < 阈值）时直接跳过 CMGNet 生成——
+        # 非核心分子不再产出候选 SMILES，负样本只需一次 XGBoost 推理即可完成。
+        # XGBoost 不可用时保持旧行为（仍生成），避免改变降级语义。
         predictions = []
-        if self.cmgnet_predictor:
+        xgb_gate_open = (self.xgboost_predictor is None) or xgb_is_core
+        if self.cmgnet_predictor and xgb_gate_open:
             try:
                 sp_result = self.cmgnet_predictor.predict(
                     list(nmr_shifts),
@@ -484,7 +488,14 @@ class EnsembleNMRPredictor:
                 sample_result["cmgnet_sprompt"] = {"error": str(e)}
 
         if "cmgnet_sprompt" not in sample_result:
-            sample_result["cmgnet_sprompt"] = {"predictions": predictions}
+            if self.cmgnet_predictor and not xgb_gate_open:
+                sample_result["cmgnet_sprompt"] = {
+                    "predictions": [],
+                    "generation_skipped": "xgboost_negative",
+                }
+                print(f"   ⏭️ XGBoost 判负 (p={xgb_probability:.4f} < {xgboost_threshold})，跳过 CMGNet 生成")
+            else:
+                sample_result["cmgnet_sprompt"] = {"predictions": predictions}
 
         # 3. Decision driven by the XGBoost prompt probability.
         sample_result["integrated_decision"] = {
