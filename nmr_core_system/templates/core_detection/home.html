@@ -1,7 +1,7 @@
 {% extends 'core_detection/base.html' %}
 {% load static %}
 
-{% block title %}NMR Core Detection System{% endblock %}
+{% block title %}NMR Scaffold Detection System{% endblock %}
 
 {% block content %}
 <!-- Enhanced Hero Section -->
@@ -14,7 +14,7 @@
                         AI-Powered Quinolone Detection System
                     </h1>
                     <p class="lead mb-4" style="font-size: 1.4rem; opacity: 0.95; text-shadow: 1px 1px 4px rgba(0,0,0,0.2);" data-i18n="hero_subtitle">
-                        Advanced <sup>13</sup>C NMR Core Structure Detection with CMGNet-SPrompt
+                        Advanced <sup>13</sup>C NMR Scaffold Structure Detection with CMGNet-SPrompt
                     </p>
                     <div class="hero-stats mb-4">
                         <div class="row">
@@ -58,8 +58,8 @@
         <div class="info-box-enhanced" style="background: linear-gradient(135deg, #f8f9fa 0%, #e9ecef 100%); padding: 40px; border-radius: 16px; border-left: 6px solid #05998B; box-shadow: 0 4px 20px rgba(0,0,0,0.08);">
             <h3 style="color: #05998B; margin-bottom: 20px; font-weight: 700;" data-i18n="platform_overview">Platform Overview</h3>
             <p class="mb-0" style="font-size: 1.1rem; line-height: 1.8; color: #495057;" data-i18n="platform_description">
-                This platform provides computational methodologies for automated core structure detection using Nuclear Magnetic Resonance (NMR) spectroscopy data. 
-                Our system employs advanced deep learning algorithms to identify core structures and structural motifs within complex molecular systems, 
+                This platform provides computational methodologies for automated scaffold structure detection using Nuclear Magnetic Resonance (NMR) spectroscopy data. 
+                Our system employs advanced deep learning algorithms to identify scaffold structures and structural motifs within complex molecular systems, 
                 facilitating drug discovery, pharmaceutical research, and chemical education research.
             </p>
         </div>
@@ -99,7 +99,7 @@
                     <div class="card-body">
                         <h5 style="color:#fd7e14; font-weight:700; margin-bottom:10px;">XGBoost Only</h5>
                         <p class="card-text" style="color:#6c757d;" data-i18n="mode_xgboost_desc">
-                            Core-molecule classification only, using the CReSS-XGBoost model on the <sup>13</sup>C NMR shifts.
+                            Scaffold-molecule classification only, using the CReSS-XGBoost model on the <sup>13</sup>C NMR shifts.
                         </p>
                     </div>
                 </div>
@@ -193,7 +193,7 @@
                 {% else %}
                 <div class="text-center py-4">
                     <p class="text-muted mb-0" data-i18n="no_research_studies">No research studies have been submitted yet.</p>
-                    <p class="text-muted" data-i18n="initiate_first_study">Initiate your first core detection study.</p>
+                    <p class="text-muted" data-i18n="initiate_first_study">Initiate your first scaffold detection study.</p>
                 </div>
                 {% endif %}
             </div>
@@ -371,7 +371,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 
                 <div class="citation mb-3">
                     <div class="citation-author">Wang & Smith (2023)</div>
-                    <div class="citation-title">"CMGNet: Core Molecular Graph Network for NMR Analysis"</div>
+                    <div class="citation-title">"CMGNet: Scaffold Molecular Graph Network for NMR Analysis"</div>
                     <div class="citation-journal">Nature Machine Intelligence, 5, 1123-1135</div>
                 </div>
                 
