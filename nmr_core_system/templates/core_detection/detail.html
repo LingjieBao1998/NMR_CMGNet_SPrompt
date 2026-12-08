@@ -147,12 +147,16 @@
                                                         <span class="badge bg-danger" data-i18n="negative">Negative</span>
                                                     {% endif %}
 
+                                                    <!-- 用户 2026-12-08：Votes 只在 ensemble 投票模式显示，
+                                                         cmgnet_sprompt/xgboost 模式没有三模型投票，此前恒显 0/3 -->
+                                                    {% if sample.integrated_decision.method == 'ensemble_voting' %}
                                                     <div class="mt-1">
                                                         <small class="text-muted">
                                                             <strong data-i18n="votes">Votes:</strong>
-                                                            {{ sample.integrated_decision.positive_votes }}/3
+                                                            {{ sample.integrated_decision.positive_votes }}/{{ sample.integrated_decision.total_votes|default:3 }}
                                                         </small>
                                                     </div>
+                                                    {% endif %}
 
                                                     {% if sample.integrated_decision.voting_details %}
                                                         <div class="mt-1" style="font-size: 0.75rem;">

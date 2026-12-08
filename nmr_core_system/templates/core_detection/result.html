@@ -59,7 +59,8 @@
                                     <tr>
                                         <th style="width: 30%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" data-i18n="voting">Voting:</th>
                                         <td style="width: 70%; word-break: break-all;">
-                                            {% if prediction_result.ensemble_result.confidence %}
+                                            <!-- 用户 2026-12-08：投票行仅 ensemble 模式显示（sprompt/xgboost 无投票） -->
+                                            {% if prediction_result.ensemble_result.method == 'ensemble_voting' and prediction_result.ensemble_result.confidence %}
                                                 {% with votes=prediction_result.positive_votes %}
                                                     {% if votes >= 2 %}
                                                         <strong style="color: green;">{{ votes|mul:33 }}%（{{ votes }}/3）</strong>
