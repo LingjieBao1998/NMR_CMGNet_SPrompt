@@ -154,7 +154,6 @@
                                                         <th data-i18n="rank">Rank</th>
                                                         <th data-i18n="smiles_structure">SMILES Structure</th>
                                                         <th data-i18n="has_core">Has Core</th>
-                                                        <th data-i18n="xgboost_probability">XGBoost Probability</th>
                                                     </tr>
                                                 </thead>
                                                 <tbody>
@@ -173,32 +172,15 @@
                                                         </td>
                                                         <td>
                                                             {% if pred.has_core_structure %}
-                                                                <span class="badge bg-success" data-i18n="yes_core_found">Yes (Core Found)</span>
+                                                                <span class="badge bg-success" data-i18n="yes_core_found">Yes (Scaffold Found)</span>
                                                             {% else %}
-                                                                <span class="badge bg-secondary" data-i18n="no_core">No Core</span>
-                                                            {% endif %}
-                                                        </td>
-                                                        <td>
-                                                            {% if pred.xgboost_probability %}
-                                                                {% with p=pred.xgboost_probability %}
-                                                                <div class="progress" style="height: 20px;">
-                                                                    <div class="progress-bar bg-{% if p >= 0.5 %}success{% else %}danger{% endif %}"
-                                                                         role="progressbar"
-                                                                         style="width: {{ p|mul:100 }}%"
-                                                                         aria-valuenow="{{ p|mul:100 }}"
-                                                                         aria-valuemin="0" aria-valuemax="100">
-                                                                        {{ p|floatformat:3 }}
-                                                                    </div>
-                                                                </div>
-                                                                {% endwith %}
-                                                            {% else %}
-                                                                <span class="badge bg-secondary" data-i18n="na_unavailable">N/A</span>
+                                                                <span class="badge bg-secondary" data-i18n="no_core">No Scaffold</span>
                                                             {% endif %}
                                                         </td>
                                                     </tr>
                                                     {% empty %}
                                                     <tr>
-                                                        <td colspan="4" class="text-center" data-i18n="no_smiles_available">No SMILES predictions available</td>
+                                                        <td colspan="3" class="text-center" data-i18n="no_smiles_available">No SMILES predictions available</td>
                                                     </tr>
                                                     {% endfor %}
                                                 </tbody>
@@ -457,10 +439,9 @@ document.addEventListener('DOMContentLoaded', function() {
             order: [[0, 'asc']], // Sort by Rank ascending
             autoWidth: false,
             columns: [
-                { width: '8%' },    // Rank
-                { width: '64%' },   // SMILES Structure (needs more space for SVG)
-                { width: '14%' },   // Has Core
-                { width: '14%' }    // XGBoost Probability
+                { width: '10%' },   // Rank
+                { width: '70%' },   // SMILES Structure (needs more space for SVG)
+                { width: '20%' }    // Has Core
             ],
             columnDefs: [
                 { className: 'text-center', targets: '_all' }  // Center align all columns
