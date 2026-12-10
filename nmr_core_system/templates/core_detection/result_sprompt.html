@@ -178,11 +178,10 @@
                                                             {% endif %}
                                                         </td>
                                                     </tr>
-                                                    {% empty %}
-                                                    <tr>
-                                                        <td colspan="3" class="text-center" data-i18n="no_smiles_available">No SMILES predictions available</td>
-                                                    </tr>
                                                     {% endfor %}
+                                                    {# ZCode 2026-12-10: 空结果（如 XGBoost 阴性/无有效分子）不要用 colspan 行。
+                                                       DataTables 不支持 tbody 内 colspan，会报 "Incorrect column count"。
+                                                       为空时保持 tbody 无数据行，让 DataTables 显示 emptyTable 提示。 #}
                                                 </tbody>
                                             </table>
                                         </div>
@@ -432,6 +431,8 @@ document.addEventListener('DOMContentLoaded', function() {
     const spromptTable = document.getElementById('cmgnetSpromptTable');
 
     if (spromptTable) {
+        // ZCode 2026-12-10: 空结果（如 XGBoost 阴性）时 tbody 无数据行，交给 DataTables 显示
+        // emptyTable 提示；避免手写 colspan 行触发 DataTables tn/18 "Incorrect column count"。
         spromptDataTable = $('#cmgnetSpromptTable').DataTable({
             responsive: true,
             pageLength: 10,
@@ -445,7 +446,10 @@ document.addEventListener('DOMContentLoaded', function() {
             ],
             columnDefs: [
                 { className: 'text-center', targets: '_all' }  // Center align all columns
-            ]
+            ],
+            language: {
+                emptyTable: 'No SMILES predictions available'
+            }
         });
     }
 
